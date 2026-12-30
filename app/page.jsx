@@ -52,12 +52,16 @@ export default function Shop() {
   const token = useRef(null),
     back = useRef("Account");
   const product = list.find((p) => p.id === page),
-    erp = page.startsWith("ERP");
+    erp = false;
   const [menu, show] = state(false),
     [filter, filterBy] = state(""),
     [recent, remember] = state([]),
     [sel, choose] = state({});
   function go(x) {
+    if (x.startsWith("ERP")) {
+      location.assign("/admin");
+      return;
+    }
     show(false);
     filterBy("");
     choose({});
@@ -117,7 +121,15 @@ export default function Shop() {
   }
   useEffect(() => {
     const route = () => {
-      P(decodeURIComponent(location.hash.slice(1)) || "Home");
+      const path = decodeURIComponent(location.hash.slice(1));
+      if (/^erp( |$)/i.test(path)) {
+        location.replace(
+          "/admin" +
+            (path.length > 4 ? "#" + encodeURIComponent(path.slice(4)) : ""),
+        );
+        return;
+      }
+      P(path || "Home");
       window.scrollTo(0, 0);
     };
     route();
@@ -916,7 +928,8 @@ export default function Shop() {
         <form
           className="compact"
           onSubmit={form(async (f) => {
-            if (erp && !f.email.split('@').pop().includes('.')) f.email=f.email.trim().toLowerCase()+'.invalid';
+            if (erp && !f.email.split("@").pop().includes("."))
+              f.email = f.email.trim().toLowerCase() + ".invalid";
             let d = await read(
               page === "Register"
                 ? db.auth.signUp(f)
@@ -931,8 +944,14 @@ export default function Shop() {
             back.current = "Account";
           })}
         >
-          <h1>{erp?"Admin sign in":page === "Register" ? "Create account" : "Sign in"}</h1>
-          {field("email", erp?"text":"email")}
+          <h1>
+            {erp
+              ? "Admin sign in"
+              : page === "Register"
+                ? "Create account"
+                : "Sign in"}
+          </h1>
+          {field("email", erp ? "text" : "email")}
           {field("password", "password")}
           <button className="cta">Continue →</button>
         </form>
@@ -969,126 +988,6 @@ export default function Shop() {
             : "No orders yet"}
         </>
       );
-    if (erp) {
-      if (!staff) return <div className="compact"><h2>Staff access required</h2>{button("My account","Account")}</div>;
-      let paid = orders.filter((o) =>
-        ["Paid (test)", "Shipped", "Delivered"].includes(o.status),
-      );
-      return (
-        <>
-          <h1>Super Admin</h1>
-          <nav>
-            {["Overview", "Orders", "Products", "Customers", "Enquiries"].map(
-              (s, i) => (
-                <button key={s} onClick={() => go(i ? "ERP " + s : "ERP")}>
-                  {s}
-                </button>
-              ),
-            )}
-          </nav>
-          {page === "ERP" ? (
-            <>
-              <div className="grid">
-                {[
-                  ["Test sales", money(paid.reduce((s, o) => s + o.total, 0))],
-                  ["Orders", orders.length],
-                  [
-                    "Pending payments",
-                    orders.filter((o) => o.status === "Awaiting payment")
-                      .length,
-                  ],
-                  ["Open enquiries", inbox.filter((i) => !i.done).length],
-                ].map(([k, v]) => (
-                  <section key={k}>
-                    {k}
-                    <h2>{v}</h2>
-                  </section>
-                ))}
-              </div>
-              <h2>Orders by payment method</h2>
-              {["Bank transfer", "Concierge"].map((m) => (
-                <p key={m}>
-                  {m}　{orders.filter((o) => o.method === m).length}
-                  <meter
-                    max={orders.length || 1}
-                    value={orders.filter((o) => o.method === m).length}
-                  />
-                </p>
-              ))}
-              <h2>Recent orders</h2>
-              {orders.slice(0, 3).map(order)}
-            </>
-          ) : page === "ERP Orders" ? (
-            orders.map(order)
-          ) : page === "ERP Products" ? (
-            list.map((p) => (
-              <form
-                className="item"
-                key={p.id + p.price + p.stock + p.active}
-                onSubmit={form(async (f) => {
-                  await read(
-                    db
-                      .from("products")
-                      .update({
-                        price: +f.price,
-                        stock: +f.stock,
-                        active: !!f.active,
-                      })
-                      .eq("id", p.id)
-                      .select()
-                      .single(),
-                  );
-                  await refresh();
-                })}
-              >
-                {photo(p.id)}
-                {p.name}
-                {field("price", "number", p.price)}
-                {field("stock", "number", p.stock)}
-                <label>
-                  <input
-                    name="active"
-                    type="checkbox"
-                    defaultChecked={p.active}
-                  />
-                  Visible
-                </label>
-                <button>Save</button>
-              </form>
-            ))
-          ) : page === "ERP Customers" ? (
-            [...new Set(orders.map((o) => o.customer.email))].map((e) => (
-              <section key={e}>{e}</section>
-            ))
-          ) : (
-            inbox.map((i) => (
-              <section key={i.id}>
-                {Object.values(i.details).join(" · ")}
-                {i.done ? (
-                  "　Resolved"
-                ) : (
-                  <button
-                    onClick={() =>
-                      run(async () => {
-                        await read(
-                          db
-                            .from("enquiries")
-                            .update({ done: true })
-                            .eq("id", i.id),
-                        );
-                        await refresh();
-                      })
-                    }
-                  >
-                    Resolve
-                  </button>
-                )}
-              </section>
-            ))
-          )}
-        </>
-      );
-    }
     if (page === "Received")
       return <h2>Thank you. Your request has been received.</h2>;
     return (
