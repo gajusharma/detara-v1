@@ -59,6 +59,7 @@ export async function POST(req, { params }) {
       const s = event.data.object;
       if (s.metadata?.app !== "detara-demo") return reply({});
       await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext('detara-erp-v1'))`;
         const [o] =
           await tx`select * from orders where id=${s.metadata.order} and method='Card' for update`;
         if (!o || o.status !== "Awaiting payment") return;

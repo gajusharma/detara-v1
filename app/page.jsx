@@ -1,9 +1,10 @@
 "use client";
 import { Home, Cats, Trust, FAQ, Bottom, catalog } from "./store";
 const preview = process.env.NEXT_PUBLIC_PREVIEW === "yes";
-const photo = (id, alt = "") => (
-  <img src={"/updated/" + id + ".webp"} alt={alt} />
-);
+const productImage = p => p?.erp_listing ? p.erp_listing.images?.[0] : p?.image || (typeof p === 'string' ? '/updated/'+p+'.webp' : '/updated/'+p.id+'.webp');
+const photo = (p, alt = "") => productImage(p)?<img src={productImage(p)} alt={alt}/>:<div className="product-no-image">Image not available</div>;
+const variantFor=(p,f)=> p.erp_listing?.variants?.find(v=>v.metal===(f.metal||p.erp_listing.metals[0])&&v.origin===(f.origin||p.erp_listing.origin[0]||'')&&v.carat===(f.carat||p.erp_listing.carats[0]||'')&&v.size===(f.size||((p.category==='Rings'||p.category==='Bracelets')?'':'One size')));
+
 import { useState as state, useEffect, useRef } from "react";
 import { createClient } from "@supabase/supabase-js";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -91,6 +92,7 @@ export default function Shop() {
       (await read(db.from("products").select().order("name"))).map((p) => ({
         ...catalog.find((c) => c.id === p.id),
         ...p,
+        ...(p.erp_listing ? {description:p.erp_listing.description,metal:p.erp_listing.metals?.[0]} : {}),
       })),
     );
     if (u)
@@ -185,7 +187,7 @@ export default function Shop() {
         <article key={p.id}>
           {heart(p)}
           <button onClick={() => go(p.id)}>
-            {photo(p.id, p.name)}
+            {photo(p, p.name)}
             <div className="swatches">
               {["white", "yellow", "rose", "platinum"].map((m) => (
                 <i
@@ -424,7 +426,8 @@ export default function Shop() {
       );
       const all = page === "All jewellery",
         ears = page === "Earrings";
-      if (ears || all)
+      if (ears || all) {
+        const remaining=items;
         items = (
           ears
             ? "kiss_drop lune nora halo elan astrid alba stud"
@@ -433,6 +436,8 @@ export default function Shop() {
           .split(" ")
           .map((id) => items.find((p) => p.id === id))
           .filter(Boolean);
+        items=[...items,...remaining.filter(p=>!items.some(x=>x.id===p.id))];
+      }
       if (filter)
         items = items.filter((p) =>
           filter === "Under £1,000"
@@ -569,6 +574,8 @@ export default function Shop() {
           : p.category === "Bracelets"
             ? ["15 cm", "16 cm", "17 cm", "18 cm", "19 cm"]
             : null;
+      if(p.erp_listing && sizes) sizes=p.erp_listing.sizes;
+      const selected=variantFor(p,sel);
       return (
         <>
           <p>
@@ -576,8 +583,12 @@ export default function Shop() {
           </p>
           <div className="pdp detail" key={p.id}>
             <div className="gallery">
-              {photo(p.id, p.name)}
-              <div className="zoom">{photo(p.id)}</div>
+              {p.erp_listing ? <>
+              {p.erp_listing.images?.length ? p.erp_listing.images.map((src,i)=><img key={i} src={src} alt={p.name+" · "+(i+1)}/>) : photo(p,p.name)}
+              {p.erp_listing.videos?.map((v,i)=><video key={"video"+i} src={v.src} controls preload="metadata"/>)}
+              </> : <>
+              {photo(p, p.name)}
+              <div className="zoom">{photo(p)}</div>
               {pic(
                 r
                   ? "campaign"
@@ -587,15 +598,15 @@ export default function Shop() {
                       ? "neck_life"
                       : "collection",
               )}
-              {pic("craft")}
-              <p>Shown in {sel.metal || "14K yellow gold"}</p>
-              <a
-                href={"/updated/" + p.id + ".webp"}
+              {pic("craft")}</>}
+              {(!p.erp_listing||p.erp_listing.metals?.length>0)&&<p>Shown in {sel.metal || p.erp_listing?.metals?.[0] || "14K yellow gold"}</p>}
+              {productImage(p)&&<a
+                href={productImage(p)}
                 target="_blank"
                 rel="noreferrer"
               >
                 View full gallery ↗
-              </a>
+              </a>}
             </div>
             <form
               onChange={(e) =>
@@ -608,7 +619,8 @@ export default function Shop() {
                     ...f,
                     id: p.id,
                     name: p.name,
-                    price: p.price,
+                    price: p.erp_listing ? (variantFor(p,f)?.price || (()=>{throw Error('Choose an available configuration')})()) : p.price,
+                    image: productImage(p),
                     qty: 1,
                     size: f.size || "One size",
                   },
@@ -617,7 +629,7 @@ export default function Shop() {
               })}
             >
               <div className="overview">
-                <small>KISS COLLECTION　 /　 {p.category.toUpperCase()}</small>
+                <small>{p.erp_listing?.collection||"DETARA"}　 /　 {p.category.toUpperCase()}</small>
                 <h1>{p.name}</h1>
                 {p.id === "ring" && (
                   <p>
@@ -626,28 +638,26 @@ export default function Shop() {
                   </p>
                 )}
                 <div className="row">
-                  <h2>{money(p.price)}</h2>
+                  <h2>{money(selected?.price||p.price)}</h2>
                   {p.stock ? "● In stock" : "Sold out"}
                 </div>
                 <p>{p.description}</p>
               </div>
-              {r && p.id !== "dome" && (
+              {(p.erp_listing ? !!p.erp_listing.carats?.length : r && p.id !== "dome") && (
                 <>
                   {[
-                    ["origin", "Diamond origin", ["Natural", "Lab-grown"]],
+                    ["origin", "Diamond origin", p.erp_listing?.origin || ["Natural", "Lab-grown"]],
                     [
                       "carat",
                       "Centre diamond carat",
-                      true
-                        ? [
+                      p.erp_listing?.carats || [
                             "0.25 ct",
                             "0.50 ct",
                             "0.70 ct",
                             "1.00 ct",
                             "1.50 ct",
                             "2.00 ct",
-                          ]
-                        : ["1.00 ct", "0.50 ct", "0.75 ct", "1.50 ct"],
+                          ],
                     ],
                   ].map(([key, title, values]) => (
                     <div key={key}>
@@ -659,9 +669,7 @@ export default function Shop() {
                               name={key}
                               type="radio"
                               defaultChecked={
-                                key === "carat"
-                                  ? v === "1.00 ct"
-                                  : v === "Lab-grown"
+                                p.erp_listing ? j===0 : key === "carat" ? v === "1.00 ct" : v === "Lab-grown"
                               }
                               value={v}
                             />
@@ -675,22 +683,15 @@ export default function Shop() {
               )}
               Metal type
               <div className="choices">
-                {[
-                  "14K white",
-                  "14K yellow",
-                  "14K rose",
-                  "18K white",
-                  "18K yellow",
-                  "18K rose",
-                ].map((m, i) => (
+                {(p.erp_listing?.metals || ["14K white gold","14K yellow gold","14K rose gold","18K white gold","18K yellow gold","18K rose gold"]).map((m, i) => (
                   <label key={m}>
                     <input
                       type="radio"
                       name="metal"
-                      defaultChecked={i === 1}
-                      value={m + " gold"}
+                      defaultChecked={p.erp_listing ? i===0 : i === 1}
+                      value={m}
                     />
-                    {m} gold
+                    {m}
                   </label>
                 ))}
               </div>
@@ -703,7 +704,7 @@ export default function Shop() {
                         <input required type="radio" name="size" value={s} />
                         {r ? (
                           <>
-                            {4 + i / 2}
+                            {4 + [..."HIJKLMNOPQRST"].indexOf(s) / 2}
                             <small>UK {s}</small>
                           </>
                         ) : (
@@ -786,6 +787,11 @@ export default function Shop() {
               </div>
             </>
           )}
+          {p.erp_listing && <div className="wide faq"><h2>The finer details</h2><FAQ data={[
+            ["Specifications",[p.erp_listing.fullDescription,p.erp_listing.shape,p.erp_listing.qualityColour,p.erp_listing.clarity,p.erp_listing.cut].filter(Boolean).join(" · ")],
+            ["Delivery & returns",[p.erp_listing.deliveryDays?("Estimated delivery: "+p.erp_listing.deliveryDays+" days"):"",p.erp_listing.returnsNote].filter(Boolean).join(" · ")],
+            ["Warranty & certificate",[p.erp_listing.warranty,p.erp_listing.certificate].filter(Boolean).join(" · ")]
+          ].filter(([,v])=>v)}/></div>}
           <div className="wide process">
             <h2>You may also like</h2>
             {grid(list.filter((i) => i.active && i.id !== p.id).slice(0, 4))}
@@ -823,7 +829,7 @@ export default function Shop() {
             <div>
               {bag.map((p, i) => (
                 <section className="item" key={i}>
-                  {photo(p.id)}
+                  {photo(p)}
                   <div>
                     {p.name}
                     <p>

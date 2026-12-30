@@ -115,6 +115,8 @@ export function Home({ go, list, grid, recent }) {
       : tab === "Best sellers"
         ? ["eternity", "alba", "fleur", "dome"]
         : ["ring", "kiss_drop", "pendant", "tennis"];
+  const curated=ids.map(id=>list.find(p=>p.id===id&&p.active)).filter(Boolean);
+  const displayed=tab==="Recently viewed"?curated:curated.length?curated:list.filter(p=>p.active).sort((a,b)=>Number(!!b.erp_listing?.featured)-Number(!!a.erp_listing?.featured)).slice(0,4);
   return (
     <>
       <div className="wide campaign">
@@ -159,9 +161,7 @@ export function Home({ go, list, grid, recent }) {
         </div>
         {!ids.length && <p>Open a piece to see it here.</p>}
         {grid(
-          ids
-            .map((id) => list.find((p) => p.id === id && p.active))
-            .filter(Boolean),
+          displayed,
         )}
       </div>
       <div className="wide story">

@@ -1,0 +1,10 @@
+import { HTML2A } from './html2a.mjs';
+import { HTML2E } from './html2e.mjs';
+import { HTML2B } from './html2b.mjs';
+import { HTML2D } from './html2d.mjs';
+import { HTML2C } from './html2c.mjs';
+import { FIG0 } from './fig0.mjs';
+import { FIG1 } from './fig1.mjs';
+import { FIG2 } from './fig2.mjs';
+import { FIG3 } from './fig3.mjs';
+export const HTML2 = (HTML2A + HTML2E + HTML2C + HTML2B + HTML2D).replace('__FIG_ASSETS__', FIG0+FIG1+FIG2+FIG3);
