@@ -34,6 +34,7 @@ async function api(task, id) {
   return d;
 }
 export default function Shop() {
+  const [announcement, setAnnouncement] = state("");
   const [page, P] = state("Home"),
     [list, L] = state([]),
     [bag, B] = state([]),
@@ -106,6 +107,7 @@ export default function Shop() {
       );
   }
   async function load(u) {
+    db.rpc("live_announcement").then(({ data }) => setAnnouncement(data || ""));
     U(u);
     let a = false;
     if (u) {
@@ -274,6 +276,11 @@ export default function Shop() {
           <b>{serial(o)}</b>
           {o.status}
         </div>
+        {o.status !== "Cancelled" && o.milestone && (
+          <p>
+            {o.milestone} {o.tracking}
+          </p>
+        )}
         <p>
           {new Date(o.created).toLocaleDateString("en-GB")} · {o.method} ·{" "}
           {o.customer.name}
@@ -365,7 +372,23 @@ export default function Shop() {
         </h2>
       );
     if (page === "Home")
-      return <Home go={go} list={list} grid={grid} recent={recent} />;
+      return (
+        <>
+          {announcement && (
+            <div
+              style={{
+                padding: 12,
+                textAlign: "center",
+                background: "#26231f",
+                color: "white",
+              }}
+            >
+              {announcement}
+            </div>
+          )}
+          <Home go={go} list={list} grid={grid} recent={recent} />
+        </>
+      );
     if (
       preview &&
       ["Login", "Account", "Register", "ERP", "Orders"].includes(page)

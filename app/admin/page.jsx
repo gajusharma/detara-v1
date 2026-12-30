@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import "./admin.css";
+import Workflow from "./Workflow";
 const db = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || "https://example.supabase.co",
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "missing",
@@ -35,7 +36,7 @@ function Icon({ name }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={paths[name]} />
+      <path d={paths[name] || "M12 3l9 9-9 9-9-9z M9 12h6"} />
     </svg>
   );
 }
@@ -48,8 +49,35 @@ const date = (x) =>
   });
 const number = (o) => "DT-" + o.id.slice(0, 8).toUpperCase();
 const groups = {
-  Operations: ["Dashboard", "Orders", "Customers", "Enquiries"],
-  Catalogue: ["Products", "Categories", "Inventory"],
+  Operations: [
+    "Dashboard",
+    "Orders",
+    "Customers",
+    "Enquiries",
+    "Contacts",
+    "Proposals",
+    "Deadlines",
+  ],
+  Catalogue: [
+    "Products",
+    "Categories",
+    "Inventory",
+    "Diamonds",
+    "Metal ledger",
+  ],
+  Manufacturing: [
+    "CAD",
+    "Procurement",
+    "Materials",
+    "Production",
+    "Vendors",
+    "QC",
+    "Certificates",
+    "Hallmarking",
+  ],
+  Fulfilment: ["Shipping", "Customs", "After-sales", "Returns"],
+  Finance: ["Vendor invoices", "Costs", "Rate card", "Reports", "Credits"],
+  Growth: ["Leads", "VIP clients", "Partners", "Announcements", "History"],
 };
 const pages = Object.values(groups).flat();
 async function read(q) {
@@ -58,6 +86,8 @@ async function read(q) {
   return data;
 }
 export default function Admin() {
+  const [rows, setRows] = useState([]),
+    [events, setEvents] = useState([]);
   const [role, R] = useState("loading"),
     [page, P] = useState("Dashboard"),
     [products, L] = useState([]),
@@ -83,6 +113,20 @@ export default function Admin() {
         ),
       ),
     );
+    const [records, history] = await Promise.all([
+      read(
+        db.from("erp_records").select().order("updated", { ascending: false }),
+      ),
+      read(
+        db
+          .from("erp_events")
+          .select()
+          .order("id", { ascending: false })
+          .limit(200),
+      ),
+    ]);
+    setRows(records);
+    setEvents(history);
     L(l);
     O(o);
     I(i);
@@ -115,7 +159,7 @@ export default function Admin() {
   }
   useEffect(() => {
     const route = () => {
-      let p = location.hash.slice(1);
+      let p = decodeURIComponent(location.hash.slice(1));
       P(pages.includes(p) ? p : "Dashboard");
       D(null);
       Q("");
@@ -132,6 +176,8 @@ export default function Admin() {
         L([]);
         O([]);
         I([]);
+        setRows([]);
+        setEvents([]);
         D(null);
       }
     });
@@ -365,7 +411,44 @@ export default function Admin() {
               >
                 <Icon name={p} />
                 {p}
-                {p !== "Dashboard" && <em>{counts[p]}</em>}
+                {p !== "Dashboard" && (
+                  <em>
+                    {counts[p] ??
+                      (p === "History"
+                        ? events.length
+                        : p === "Reports"
+                          ? orders.length
+                          : p === "Deadlines"
+                            ? rows.filter(
+                                (r) =>
+                                  r.due &&
+                                  ![
+                                    "Delivered",
+                                    "Approved",
+                                    "Resolved",
+                                    "Closed",
+                                    "Finished",
+                                    "Passed",
+                                    "Received",
+                                    "Settled",
+                                    "Archived",
+                                    "Retired",
+                                    "Accepted",
+                                    "Declined",
+                                    "Won",
+                                    "Lost",
+                                    "Set",
+                                    "Cleared",
+                                    "Verified",
+                                    "Hallmarked",
+                                    "Reconciled",
+                                    "Paused",
+                                    "Recorded",
+                                  ].includes(r.stage),
+                              ).length
+                            : rows.filter((r) => r.kind === p).length)}
+                  </em>
+                )}
               </button>
             ))}
           </div>
@@ -416,6 +499,24 @@ export default function Admin() {
             )}
           </div>
           {message}
+          <Workflow
+            key={page}
+            {...{
+              page,
+              rows,
+              events,
+              db,
+              orders,
+              products,
+              read,
+              refresh,
+              match,
+              work,
+              busy,
+              N,
+              go,
+            }}
+          />
           {page === "Dashboard" && (
             <>
               <div className="stats">
@@ -569,9 +670,11 @@ export default function Admin() {
                               db
                                 .from("enquiries")
                                 .update({ done: true })
-                                .eq("id", i.id),
+                                .eq("id", i.id)
+                                .select()
+                                .single(),
                             );
-                            await refresh();
+                            await refresh();N("Resolution confirmed in database.");
                           })
                         }
                       >
@@ -603,11 +706,23 @@ export default function Admin() {
                           .from("products")
                           .update(data)
                           .eq("id", p.id)
+                          .eq("price", p.price)
+                          .eq("stock", p.stock)
+                          .eq("active", p.active)
                           .select()
                           .single(),
                       );
+                      const saved = await read(
+                        db.from("products").select().eq("id", p.id).single(),
+                      );
+                      if (
+                        !Object.keys(data).every(
+                          (key) => saved[key] === data[key],
+                        )
+                      )
+                        throw Error("Product changed. Refresh before saving.");
                       await refresh();
-                      N(p.name + " saved.");
+                      N(p.name + " · Confirmed in database.");
                     })}
                   >
                     <img src={"/updated/" + p.id + ".webp"} alt="" />
@@ -680,11 +795,37 @@ export default function Admin() {
               </p>
             ))}
             <h2>{money(detail.total)}</h2>
-            {["Awaiting payment", "Paid (test)", "Shipped"].includes(
-              detail.status,
-            ) && (
+            <p>
+              {detail.milestone} {detail.tracking}
+            </p>
+            {rows
+              .filter((r) => r.order_id === detail.id)
+              .map((r) => (
+                <p key={r.id}>
+                  {r.kind} · {r.stage} · {r.fields[0]}
+                </p>
+              ))}
+            {["Paid (test)", "Shipped"].includes(detail.status) && (
+              <p>
+                {["CAD", "Production", "QC", "Shipping"].map((p) => (
+                  <button key={p} onClick={() => go(p)}>
+                    {" "}
+                    {p} ↗　
+                  </button>
+                ))}
+              </p>
+            )}
+            <button onClick={() => window.print()}>
+              Print order / Save as PDF
+            </button>
+            {["Awaiting payment", "Paid (test)"].includes(detail.status) && (
               <form
                 onSubmit={submit(async (f) => {
+                  if (
+                    f.action === "Cancel" &&
+                    !window.confirm("Cancel this order and restore stock?")
+                  )
+                    return;
                   await read(
                     db.rpc("change_order", {
                       token: detail.id,
@@ -692,9 +833,17 @@ export default function Admin() {
                       ref: f.reference || null,
                     }),
                   );
+                  const saved = await read(
+                    db.from("orders").select().eq("id", detail.id).single(),
+                  );
+                  if (
+                    saved.status !==
+                    (f.action === "Paid" ? "Paid (test)" : "Cancelled")
+                  )
+                    throw Error("Order change unconfirmed");
                   await refresh();
                   D(null);
-                  N("Order updated.");
+                  N("Order confirmed in database.");
                 })}
               >
                 {detail.status === "Awaiting payment" &&
@@ -704,22 +853,18 @@ export default function Admin() {
                       <input name="reference" minLength="3" maxLength="80" />
                     </label>
                   )}
-                <select name="action">
-                  {detail.status === "Awaiting payment" ? (
-                    detail.method !== "Card" && <option>Paid</option>
-                  ) : (
-                    <option>
-                      {detail.status === "Shipped" ? "Delivered" : "Shipped"}
-                    </option>
-                  )}
+                <select name="action" required defaultValue="">
+                  <option value="" disabled>
+                    Choose an action
+                  </option>
+                  {detail.status === "Awaiting payment"
+                    ? detail.method !== "Card" && <option>Paid</option>
+                    : null}
                   {detail.method !== "Card" && detail.status !== "Shipped" && (
                     <option>Cancel</option>
                   )}
                 </select>
-                {!(
-                  detail.status === "Awaiting payment" &&
-                  detail.method === "Card"
-                ) && (
+                {!(detail.method === "Card") && (
                   <button disabled={busy} className="primary">
                     Update order
                   </button>

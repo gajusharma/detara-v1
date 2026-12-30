@@ -517,3 +517,55 @@
     gap: 9px;
   }
 }
+.rail > div {
+  flex-shrink: 0;
+}
+.flow .cap {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.record {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 18px;
+  padding: 24px 0;
+  align-items: end;
+}
+.record label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.record input,
+.record select {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  background: #faf9f6;
+  border: var(--border);
+  border-radius: 5px;
+}
+.flow .line small {
+  letter-spacing: 1.2px;
+  color: #79613e;
+}
+.flow .line button {
+  border-bottom: 1px solid;
+  white-space: nowrap;
+}
+@media print {
+  .erp .desk,
+  .erp .rail,
+  .erp button,
+  .erp form,
+  .erp .shade {
+    display: none !important;
+  }
+  .erp .drawer {
+    position: static;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    box-shadow: none;
+  }
+}

@@ -20,9 +20,17 @@ if (process.env.DATABASE_URL) {
           ),
       );
     }
+    if (
+      !(await sql`select to_regclass('public.erp_records') as installed`)[0]
+        .installed
+    ) {
+      await sql.begin(async (tx) => {
+        await tx.unsafe(fs.readFileSync("patch.sql", "utf8"));
+        await tx.unsafe(fs.readFileSync("erp.sql", "utf8"));
+      });
+    }
     if (process.env.ADMIN_USER_ID)
       await sql.begin(async (tx) => {
-        await tx`delete from staff where uid<>${process.env.ADMIN_USER_ID}`;
         await tx`insert into staff(uid) values(${process.env.ADMIN_USER_ID}) on conflict do nothing`;
       });
   } finally {
