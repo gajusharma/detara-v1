@@ -1,0 +1,75 @@
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import assert from "node:assert/strict";
+const db = new PGlite();
+await db.exec(
+  `create role authenticated;create role anon;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;`,
+);
+await db.exec(fs.readFileSync("setup.sql", "utf8"));
+const [u, v, t] = Array.from({ length: 3 }, () => crypto.randomUUID());
+await db.exec(
+  `insert into auth.users values ('${u}'),('${v}');insert into staff values ('${v}');set role authenticated;set test.uid='${u}'`,
+);
+const line = {
+  id: "ring",
+  origin: "Natural",
+  carat: "1.00 ct",
+  qty: 1,
+  size: "H",
+  metal: "14K yellow gold",
+  price: 1290,
+};
+const checkout = (p) =>
+  db.query("select checkout($1,$2,$3,$4)", [
+    t,
+    JSON.stringify({
+      name: "Test",
+      email: "test@example.org",
+      address: "Demo address",
+    }),
+    JSON.stringify([p]),
+    "Bank transfer",
+  ]);
+await assert.rejects(checkout({ ...line, price: 1 }), /Stock/);
+await assert.rejects(checkout({ ...line, size: "Z" }), /size/);
+await checkout(line);
+await checkout(line);
+const value = async (q) => (await db.query(q)).rows[0].v;
+assert.equal(await value("select stock v from products where id='ring'"), 7);
+await assert.rejects(
+  db.exec(`select change_order('${t}','Paid','ABC')`),
+  /Staff/,
+);
+await db.exec(
+  `set test.uid='${v}';select change_order('${t}','Paid','ABC');select change_order('${t}','Cancel');`,
+);
+assert.equal(await value("select stock v from products where id='ring'"), 8);
+await db.exec(`set role anon;set test.uid=''`);
+await assert.rejects(db.exec("select * from orders"));
+console.log(
+  "PASS price, size, stock, retry, staff, manual payment, cancellation, privacy",
+);
+await db.close();
+import Stripe from "stripe";
+import { POST } from "./app/api/[task]/route.js";
+Object.assign(process.env, {
+  STRIPE_SECRET_KEY: "sk_test_placeholder",
+  STRIPE_WEBHOOK_SECRET: "whsec_testfixture",
+  SITE_URL: "http://localhost:3000",
+  DATABASE_URL: "postgres://localhost/test",
+});
+const payload = JSON.stringify({ type: "unrelated.event", livemode: false });
+const sign = (secret) =>
+  Stripe.webhooks.generateTestHeaderString({ payload, secret });
+const send = (secret) =>
+  POST(
+    new Request("http://localhost/api/stripe", {
+      method: "POST",
+      body: payload,
+      headers: { "stripe-signature": sign(secret) },
+    }),
+    { params: { task: "stripe" } },
+  );
+assert.equal((await send("wrong")).status, 400);
+assert.equal((await send(process.env.STRIPE_WEBHOOK_SECRET)).status, 200);
+console.log("PASS Stripe signature rejection and signed event handling");
