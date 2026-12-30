@@ -1,11 +1,45 @@
 "use client";
 import { Home, Cats, Trust, FAQ, Bottom, catalog } from "./store";
+import {
+  BagScreen,
+  BagDrawer,
+  WishlistScreen,
+  Skeleton,
+  BespokeLanding,
+  BespokeBrief,
+  ConciergeModal,
+  Received,
+} from "./customer";
 const preview = process.env.NEXT_PUBLIC_PREVIEW === "yes";
-const productImage = p => p?.erp_listing ? p.erp_listing.images?.[0] : p?.image || (typeof p === 'string' ? '/updated/'+p+'.webp' : '/updated/'+p.id+'.webp');
-const photo = (p, alt = "") => productImage(p)?<img src={productImage(p)} alt={alt}/>:<div className="product-no-image">Image not available</div>;
-const variantFor=(p,f)=> p.erp_listing?.variants?.find(v=>v.metal===(f.metal||p.erp_listing.metals[0])&&v.origin===(f.origin||p.erp_listing.origin[0]||'')&&v.carat===(f.carat||p.erp_listing.carats[0]||'')&&v.size===(f.size||((p.category==='Rings'||p.category==='Bracelets')?'':'One size')));
+const productImage = (p) =>
+  p?.erp_listing
+    ? p.erp_listing.images?.[0]
+    : p?.image ||
+      (typeof p === "string"
+        ? "/updated/" + p + ".webp"
+        : "/updated/" + p.id + ".webp");
+const photo = (p, alt = "") =>
+  productImage(p) ? (
+    <img src={productImage(p)} alt={alt} />
+  ) : (
+    <div className="product-no-image">Image not available</div>
+  );
+const variantFor = (p, f) =>
+  p.erp_listing?.variants?.find(
+    (v) =>
+      v.metal === (f.metal || p.erp_listing.metals[0]) &&
+      v.origin === (f.origin || p.erp_listing.origin[0] || "") &&
+      v.carat === (f.carat || p.erp_listing.carats[0] || "") &&
+      v.size ===
+        (f.size ||
+          (p.category === "Rings" || p.category === "Bracelets"
+            ? ""
+            : "One size")),
+  );
 
 import { useState as state, useEffect, useRef } from "react";
+import { AuthScreen, AccountScreen } from "./account";
+import { CheckoutScreen, CheckoutHeader, CheckoutFooter } from "./checkout";
 import { createClient } from "@supabase/supabase-js";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -51,6 +85,16 @@ export default function Shop() {
     [payment, M] = state("Bank transfer"),
     [delivery, F] = state({}),
     [ready, R] = state(false);
+  const [drawer, setDrawer] = state(false),
+    [service, setService] = state(null),
+    [briefStep, setBriefStep] = state(0),
+    [brief, setBrief] = state({}),
+    [receipt, setReceipt] = state(null);
+  const [authNotice, setAuthNotice] = state(""),
+    [checkoutStep, setCheckoutStep] = state(0),
+    [placed, setPlaced] = state(null);
+  const guest = useRef({ bag: [], hearts: [] }),
+    editIndex = useRef(null);
   const token = useRef(null),
     back = useRef("Account");
   const product = list.find((p) => p.id === page),
@@ -64,6 +108,24 @@ export default function Shop() {
       location.assign("/admin");
       return;
     }
+    if (
+      [
+        "Concierge",
+        "Speak with concierge",
+        "Private consultation",
+        "Reserve this piece",
+        "Request invoice",
+      ].includes(x)
+    ) {
+      setDrawer(false);
+      setService({ kind: x });
+      E("");
+      return;
+    }
+    setDrawer(false);
+    setService(null);
+    setAuthNotice("");
+    editIndex.current = null;
     show(false);
     filterBy("");
     choose({});
@@ -92,7 +154,15 @@ export default function Shop() {
       (await read(db.from("products").select().order("name"))).map((p) => ({
         ...catalog.find((c) => c.id === p.id),
         ...p,
-        ...(p.erp_listing ? {description:p.erp_listing.description,metal:p.erp_listing.metals?.[0]} : {}),
+        ...(!p.erp_listing && catalog.some((c) => c.id === p.id)
+          ? { image: "/updated/" + p.id + ".webp" }
+          : {}),
+        ...(p.erp_listing
+          ? {
+              description: p.erp_listing.description,
+              metal: p.erp_listing.metals?.[0],
+            }
+          : {}),
       })),
     );
     if (u)
@@ -116,9 +186,23 @@ export default function Shop() {
       a = await read(db.rpc("is_staff"));
       A(a);
       const saved = await read(db.from("saved").select().maybeSingle());
-      const items = [...(saved?.bag || []), ...bag],
-        likes = [...new Set([...(saved?.hearts || []), ...hearts])];
-      await save(items, likes, u);
+      const items = [...(saved?.bag || []), ...guest.current.bag],
+        likes = [
+          ...new Set([...(saved?.hearts || []), ...guest.current.hearts]),
+        ];
+      if (guest.current.bag.length || guest.current.hearts.length || !saved)
+        await save(items, likes, u);
+      else {
+        B(items);
+        H(likes);
+      }
+      guest.current = { bag: [], hearts: [] };
+      localStorage.removeItem("detara_guest_v1");
+    } else {
+      B(guest.current.bag);
+      H(guest.current.hearts);
+      O([]);
+      A(false);
     }
     await refresh(u, a);
     R(true);
@@ -136,17 +220,41 @@ export default function Shop() {
       P(path || "Home");
       window.scrollTo(0, 0);
     };
-    route();
+    try {
+      const g = JSON.parse(localStorage.getItem("detara_guest_v1") || "null");
+      if (g && Array.isArray(g.bag) && Array.isArray(g.hearts))
+        guest.current = g;
+    } catch {}
+    B(guest.current.bag);
+    H(guest.current.hearts);
+    const authMode = new URLSearchParams(location.search).get("auth");
+    if (authMode === "reset") P("Reset password");
+    else if (authMode === "account") P("Account");
+    else route();
     window.addEventListener("hashchange", route);
     if (preview) {
-      L(catalog);
+      L(catalog.map((p) => ({ ...p, image: "/updated/" + p.id + ".webp" })));
       R(true);
-    } else
-      run(async () => load((await db.auth.getSession()).data.session?.user));
+    } else {
+      run(async () => {
+        const session = await db.auth.getSession();
+        if (session.error) throw session.error;
+        await load(session.data.session?.user);
+      });
+    }
     return () => window.removeEventListener("hashchange", route);
   }, []);
   useEffect(() => {
-    if (!user || !(erp || page === "Orders")) return;
+    if (
+      !user ||
+      !(
+        erp ||
+        page === "Orders" ||
+        page.startsWith("Order:") ||
+        page.startsWith("Journey:")
+      )
+    )
+      return;
     let timer = setInterval(() => refresh().catch((e) => E(e.message)), 8000);
     return () => clearInterval(timer);
   }, [page, user, staff]);
@@ -155,10 +263,190 @@ export default function Shop() {
       await read(
         db.from("saved").upsert({ owner_id: u.id, bag: b, hearts: h }),
       );
+    if (!u) {
+      guest.current = { bag: b, hearts: h };
+      localStorage.setItem("detara_guest_v1", JSON.stringify(guest.current));
+    }
     B(b);
     H(h);
     token.current = null;
   }
+  const checkout = () => {
+    back.current = "Checkout";
+    setCheckoutStep(0);
+    setPlaced(null);
+    go("Checkout");
+  };
+  const bagActions = {
+    update: (i, q) =>
+      run(() => save(bag.map((x, j) => (i === j ? { ...x, qty: q } : x)))),
+    remove: (i) => run(() => save(bag.filter((_, j) => i !== j))),
+    edit: (i) => {
+      if (!list.some((p) => p.id === bag[i].id && p.active)) {
+        E("This piece is no longer available.");
+        return;
+      }
+      go(bag[i].id);
+      editIndex.current = i;
+      choose(bag[i]);
+    },
+    saveLater: (i) =>
+      run(() =>
+        save(
+          bag.filter((_, j) => i !== j),
+          [...new Set([...hearts, bag[i].id])],
+        ),
+      ),
+  };
+  const sendEnquiry = async (details, bespoke = false) => {
+    if (preview) throw Error("Preview only. Submissions are disabled.");
+    const reference = crypto.randomUUID().slice(0, 8).toUpperCase();
+    await read(
+      db.from("enquiries").insert({ details: { ...details, reference } }),
+    );
+    setReceipt({ reference, bespoke });
+    setService(null);
+    go("Received");
+  };
+  const accountRoute =
+    page === "Account" ||
+    page === "Orders" ||
+    page === "Profile" ||
+    page === "Security" ||
+    page === "Privacy" ||
+    /^(Order|Journey|Support):/.test(page);
+  const signInForCheckout = () => {
+    back.current = "Checkout";
+    go("Login");
+  };
+  const signOut = () =>
+    run(async () => {
+      if (preview) throw Error("Preview only");
+      await read(db.auth.signOut());
+      U(null);
+      B([]);
+      H([]);
+      O([]);
+      go("Home");
+    });
+  const authSubmit = (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.currentTarget));
+    run(async () => {
+      if (preview) throw Error("Preview only. Authentication is disabled.");
+      if (page === "Forgot password") {
+        await read(
+          db.auth.resetPasswordForEmail(f.email, {
+            redirectTo: location.origin + "/?auth=reset",
+          }),
+        );
+        setAuthNotice(
+          "If an account exists, a password reset link will be sent to your email address.",
+        );
+        return;
+      }
+      if (page === "Reset password") {
+        if (f.password !== f.confirm) throw Error("Passwords don't match.");
+        if (!user)
+          throw Error("Open a valid password reset link from your email.");
+        await read(db.auth.updateUser({ password: f.password }));
+        history.replaceState(null, "", location.pathname);
+        go("Account");
+        setAuthNotice("Password updated.");
+        return;
+      }
+      if (page === "Register" && f.password !== f.confirm)
+        throw Error("Passwords don't match.");
+      const d = await read(
+        page === "Register"
+          ? db.auth.signUp({
+              email: f.email,
+              password: f.password,
+              options: {
+                data: {
+                  first_name: f.first_name,
+                  last_name: f.last_name,
+                  full_name: f.first_name + " " + f.last_name,
+                },
+                emailRedirectTo: location.origin + "/?auth=account",
+              },
+            })
+          : db.auth.signInWithPassword({
+              email: f.email,
+              password: f.password,
+            }),
+      );
+      if (!d.session) {
+        setAuthNotice(
+          "Check your email to confirm your account, then sign in.",
+        );
+        return;
+      }
+      await load(d.user);
+      go(accountRoute ? page : back.current || "Account");
+      back.current = "Account";
+    });
+  };
+  const oauth = (provider) =>
+    run(async () => {
+      if (preview) throw Error("Preview only. Authentication is disabled.");
+      await read(
+        db.auth.signInWithOAuth({
+          provider,
+          options: { redirectTo: location.origin + "/?auth=account" },
+        }),
+      );
+    });
+  const updateProfile = (data, after) =>
+    run(async () => {
+      const d = await read(db.auth.updateUser({ data }));
+      U(d.user);
+      after?.();
+      setAuthNotice("Your changes have been saved.");
+    });
+  const updatePassword = (f) =>
+    run(async () => {
+      if (f.password !== f.confirm) throw Error("Passwords don't match.");
+      await read(
+        db.auth.signInWithPassword({ email: user.email, password: f.current }),
+      );
+      await read(db.auth.updateUser({ password: f.password }));
+      setAuthNotice("Your password has been updated.");
+    });
+  const accountRequest = (data, after) =>
+    run(async () => {
+      await sendEnquiry(
+        {
+          ...data,
+          name: user.user_metadata?.full_name || user.email,
+          email: user.email,
+        },
+        false,
+      );
+      after?.();
+    });
+  const placeOrder = () =>
+    run(async () => {
+      if (preview) throw Error("Preview only. Orders are disabled.");
+      if (!user) throw Error("Sign in to place your order.");
+      if (payment === "Card") throw Error("Card payment is not enabled.");
+      token.current ??= crypto.randomUUID();
+      const id = await read(
+        db.rpc("checkout", {
+          token: token.current,
+          contact: delivery,
+          basket: bag,
+          payment,
+        }),
+      );
+      setPlaced({ id, method: payment, total: total(bag) });
+      B([]);
+      token.current = null;
+      setCheckoutStep(2);
+      F({});
+      await refresh();
+      window.scrollTo(0, 0);
+    });
   function heart(p) {
     return (
       <button
@@ -362,16 +650,101 @@ export default function Shop() {
         {button("Concierge")}
         {button("Account", user ? "Account" : "Login")}
         {button("Wishlist")}
-        {button("Bag (" + bag.reduce((s, i) => s + i.qty, 0) + ")", "Bag")}
+        <button
+          type="button"
+          onClick={() => {
+            setDrawer(true);
+            E("");
+          }}
+        >
+          Bag ({bag.reduce((s, i) => s + i.qty, 0)})
+        </button>
       </div>
     </>
   );
   function screen() {
     if (!ready)
+      return err ? (
+        <div className="cu-empty">
+          <h2>Store connection unavailable</h2>
+          <button
+            onClick={() =>
+              run(async () =>
+                load((await db.auth.getSession()).data.session?.user),
+              )
+            }
+          >
+            Try again →
+          </button>
+        </div>
+      ) : (
+        <Skeleton page={page} />
+      );
+    if (page === "Bag")
       return (
-        <h2>
-          {err ? "Store connection unavailable" : "Opening the collection…"}
-        </h2>
+        <BagScreen bag={bag} go={go} checkout={checkout} {...bagActions} />
+      );
+    if (page === "Wishlist")
+      return (
+        <WishlistScreen
+          list={list}
+          hearts={hearts}
+          user={user}
+          go={go}
+          remove={(id) =>
+            run(() =>
+              save(
+                bag,
+                hearts.filter((h) => h !== id),
+              ),
+            )
+          }
+        />
+      );
+    if (page === "Custom jewellery")
+      return (
+        <BespokeLanding
+          go={go}
+          start={() => {
+            setBriefStep(0);
+            setBrief({});
+            go("Bespoke brief");
+          }}
+        />
+      );
+    if (page === "Bespoke brief")
+      return (
+        <BespokeBrief
+          go={go}
+          step={briefStep}
+          data={brief}
+          setData={setBrief}
+          setStep={setBriefStep}
+          user={user}
+          submit={(e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(new FormData(e.currentTarget));
+            run(() =>
+              sendEnquiry(
+                {
+                  ...brief,
+                  ...f,
+                  type: "Bespoke request",
+                  request: "Custom jewellery",
+                },
+                true,
+              ),
+            );
+          }}
+        />
+      );
+    if (page === "Received")
+      return (
+        <Received
+          go={go}
+          reference={receipt?.reference}
+          bespoke={receipt?.bespoke}
+        />
       );
     if (page === "Home")
       return (
@@ -390,17 +763,6 @@ export default function Shop() {
           )}
           <Home go={go} list={list} grid={grid} recent={recent} />
         </>
-      );
-    if (
-      preview &&
-      ["Login", "Account", "Register", "ERP", "Orders"].includes(page)
-    )
-      return (
-        <div className="compact">
-          <h2>Sign in</h2>
-          <p>Account access is disabled for this storefront preview.</p>
-          {button("Continue shopping →", "All jewellery")}
-        </div>
       );
     if (
       [
@@ -427,7 +789,7 @@ export default function Shop() {
       const all = page === "All jewellery",
         ears = page === "Earrings";
       if (ears || all) {
-        const remaining=items;
+        const remaining = items;
         items = (
           ears
             ? "kiss_drop lune nora halo elan astrid alba stud"
@@ -436,7 +798,10 @@ export default function Shop() {
           .split(" ")
           .map((id) => items.find((p) => p.id === id))
           .filter(Boolean);
-        items=[...items,...remaining.filter(p=>!items.some(x=>x.id===p.id))];
+        items = [
+          ...items,
+          ...remaining.filter((p) => !items.some((x) => x.id === p.id)),
+        ];
       }
       if (filter)
         items = items.filter((p) =>
@@ -574,8 +939,8 @@ export default function Shop() {
           : p.category === "Bracelets"
             ? ["15 cm", "16 cm", "17 cm", "18 cm", "19 cm"]
             : null;
-      if(p.erp_listing && sizes) sizes=p.erp_listing.sizes;
-      const selected=variantFor(p,sel);
+      if (p.erp_listing && sizes) sizes = p.erp_listing.sizes;
+      const selected = variantFor(p, sel);
       return (
         <>
           <p>
@@ -583,53 +948,87 @@ export default function Shop() {
           </p>
           <div className="pdp detail" key={p.id}>
             <div className="gallery">
-              {p.erp_listing ? <>
-              {p.erp_listing.images?.length ? p.erp_listing.images.map((src,i)=><img key={i} src={src} alt={p.name+" · "+(i+1)}/>) : photo(p,p.name)}
-              {p.erp_listing.videos?.map((v,i)=><video key={"video"+i} src={v.src} controls preload="metadata"/>)}
-              </> : <>
-              {photo(p, p.name)}
-              <div className="zoom">{photo(p)}</div>
-              {pic(
-                r
-                  ? "campaign"
-                  : p.category === "Earrings"
-                    ? "ear_life"
-                    : p.category === "Necklaces"
-                      ? "neck_life"
-                      : "collection",
+              {p.erp_listing ? (
+                <>
+                  {p.erp_listing.images?.length
+                    ? p.erp_listing.images.map((src, i) => (
+                        <img key={i} src={src} alt={p.name + " · " + (i + 1)} />
+                      ))
+                    : photo(p, p.name)}
+                  {p.erp_listing.videos?.map((v, i) => (
+                    <video
+                      key={"video" + i}
+                      src={v.src}
+                      controls
+                      preload="metadata"
+                    />
+                  ))}
+                </>
+              ) : (
+                <>
+                  {photo(p, p.name)}
+                  <div className="zoom">{photo(p)}</div>
+                  {pic(
+                    r
+                      ? "campaign"
+                      : p.category === "Earrings"
+                        ? "ear_life"
+                        : p.category === "Necklaces"
+                          ? "neck_life"
+                          : "collection",
+                  )}
+                  {pic("craft")}
+                </>
               )}
-              {pic("craft")}</>}
-              {(!p.erp_listing||p.erp_listing.metals?.length>0)&&<p>Shown in {sel.metal || p.erp_listing?.metals?.[0] || "14K yellow gold"}</p>}
-              {productImage(p)&&<a
-                href={productImage(p)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                View full gallery ↗
-              </a>}
+              {(!p.erp_listing || p.erp_listing.metals?.length > 0) && (
+                <p>
+                  Shown in{" "}
+                  {sel.metal || p.erp_listing?.metals?.[0] || "14K yellow gold"}
+                </p>
+              )}
+              {productImage(p) && (
+                <a href={productImage(p)} target="_blank" rel="noreferrer">
+                  View full gallery ↗
+                </a>
+              )}
             </div>
             <form
               onChange={(e) =>
                 choose(Object.fromEntries(new FormData(e.currentTarget)))
               }
               onSubmit={form(async (f) => {
-                await save([
-                  ...bag,
-                  {
-                    ...f,
-                    id: p.id,
-                    name: p.name,
-                    price: p.erp_listing ? (variantFor(p,f)?.price || (()=>{throw Error('Choose an available configuration')})()) : p.price,
-                    image: productImage(p),
-                    qty: 1,
-                    size: f.size || "One size",
-                  },
-                ]);
-                go("Bag");
+                const item = {
+                  ...f,
+                  id: p.id,
+                  name: p.name,
+                  price: p.erp_listing
+                    ? variantFor(p, f)?.price ||
+                      (() => {
+                        throw Error("Choose an available configuration");
+                      })()
+                    : p.price,
+                  image: productImage(p),
+                  shape: p.erp_listing?.shape || p.shape,
+                  qty:
+                    editIndex.current !== null
+                      ? bag[editIndex.current]?.qty || 1
+                      : 1,
+                  size: f.size || "One size",
+                };
+                await save(
+                  editIndex.current !== null
+                    ? bag.map((x, j) => (j === editIndex.current ? item : x))
+                    : [...bag, item],
+                );
+                editIndex.current = null;
+                setDrawer(true);
               })}
             >
               <div className="overview">
-                <small>{p.erp_listing?.collection||"DETARA"}　 /　 {p.category.toUpperCase()}</small>
+                <small>
+                  {p.erp_listing?.collection || "DETARA"}　 /　{" "}
+                  {p.category.toUpperCase()}
+                </small>
                 <h1>{p.name}</h1>
                 {p.id === "ring" && (
                   <p>
@@ -638,26 +1037,32 @@ export default function Shop() {
                   </p>
                 )}
                 <div className="row">
-                  <h2>{money(selected?.price||p.price)}</h2>
+                  <h2>{money(selected?.price || p.price)}</h2>
                   {p.stock ? "● In stock" : "Sold out"}
                 </div>
                 <p>{p.description}</p>
               </div>
-              {(p.erp_listing ? !!p.erp_listing.carats?.length : r && p.id !== "dome") && (
+              {(p.erp_listing
+                ? !!p.erp_listing.carats?.length
+                : r && p.id !== "dome") && (
                 <>
                   {[
-                    ["origin", "Diamond origin", p.erp_listing?.origin || ["Natural", "Lab-grown"]],
+                    [
+                      "origin",
+                      "Diamond origin",
+                      p.erp_listing?.origin || ["Natural", "Lab-grown"],
+                    ],
                     [
                       "carat",
                       "Centre diamond carat",
                       p.erp_listing?.carats || [
-                            "0.25 ct",
-                            "0.50 ct",
-                            "0.70 ct",
-                            "1.00 ct",
-                            "1.50 ct",
-                            "2.00 ct",
-                          ],
+                        "0.25 ct",
+                        "0.50 ct",
+                        "0.70 ct",
+                        "1.00 ct",
+                        "1.50 ct",
+                        "2.00 ct",
+                      ],
                     ],
                   ].map(([key, title, values]) => (
                     <div key={key}>
@@ -669,7 +1074,13 @@ export default function Shop() {
                               name={key}
                               type="radio"
                               defaultChecked={
-                                p.erp_listing ? j===0 : key === "carat" ? v === "1.00 ct" : v === "Lab-grown"
+                                sel[key]
+                                  ? sel[key] === v
+                                  : p.erp_listing
+                                    ? j === 0
+                                    : key === "carat"
+                                      ? v === "1.00 ct"
+                                      : v === "Lab-grown"
                               }
                               value={v}
                             />
@@ -683,12 +1094,27 @@ export default function Shop() {
               )}
               Metal type
               <div className="choices">
-                {(p.erp_listing?.metals || ["14K white gold","14K yellow gold","14K rose gold","18K white gold","18K yellow gold","18K rose gold"]).map((m, i) => (
+                {(
+                  p.erp_listing?.metals || [
+                    "14K white gold",
+                    "14K yellow gold",
+                    "14K rose gold",
+                    "18K white gold",
+                    "18K yellow gold",
+                    "18K rose gold",
+                  ]
+                ).map((m, i) => (
                   <label key={m}>
                     <input
                       type="radio"
                       name="metal"
-                      defaultChecked={p.erp_listing ? i===0 : i === 1}
+                      defaultChecked={
+                        sel.metal
+                          ? sel.metal === m
+                          : p.erp_listing
+                            ? i === 0
+                            : i === 1
+                      }
                       value={m}
                     />
                     {m}
@@ -701,7 +1127,13 @@ export default function Shop() {
                   <div className="choices sizes">
                     {sizes.map((s, i) => (
                       <label key={s}>
-                        <input required type="radio" name="size" value={s} />
+                        <input
+                          required
+                          type="radio"
+                          name="size"
+                          value={s}
+                          defaultChecked={sel.size === s}
+                        />
                         {r ? (
                           <>
                             {4 + [..."HIJKLMNOPQRST"].indexOf(s) / 2}
@@ -731,7 +1163,23 @@ export default function Shop() {
                   <button
                     type="button"
                     key={x}
-                    onClick={() => go(x + " · " + p.name)}
+                    onClick={() => {
+                      const f = Object.fromEntries(
+                        new FormData(
+                          document.querySelector(".pdp.detail form"),
+                        ),
+                      );
+                      setService({
+                        kind: x,
+                        product: {
+                          ...p,
+                          ...f,
+                          price: variantFor(p, f)?.price || p.price,
+                          shape: p.erp_listing?.shape || p.shape,
+                        },
+                      });
+                      E("");
+                    }}
                   >
                     {x}
                   </button>
@@ -787,11 +1235,46 @@ export default function Shop() {
               </div>
             </>
           )}
-          {p.erp_listing && <div className="wide faq"><h2>The finer details</h2><FAQ data={[
-            ["Specifications",[p.erp_listing.fullDescription,p.erp_listing.shape,p.erp_listing.qualityColour,p.erp_listing.clarity,p.erp_listing.cut].filter(Boolean).join(" · ")],
-            ["Delivery & returns",[p.erp_listing.deliveryDays?("Estimated delivery: "+p.erp_listing.deliveryDays+" days"):"",p.erp_listing.returnsNote].filter(Boolean).join(" · ")],
-            ["Warranty & certificate",[p.erp_listing.warranty,p.erp_listing.certificate].filter(Boolean).join(" · ")]
-          ].filter(([,v])=>v)}/></div>}
+          {p.erp_listing && (
+            <div className="wide faq">
+              <h2>The finer details</h2>
+              <FAQ
+                data={[
+                  [
+                    "Specifications",
+                    [
+                      p.erp_listing.fullDescription,
+                      p.erp_listing.shape,
+                      p.erp_listing.qualityColour,
+                      p.erp_listing.clarity,
+                      p.erp_listing.cut,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                  ],
+                  [
+                    "Delivery & returns",
+                    [
+                      p.erp_listing.deliveryDays
+                        ? "Estimated delivery: " +
+                          p.erp_listing.deliveryDays +
+                          " days"
+                        : "",
+                      p.erp_listing.returnsNote,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                  ],
+                  [
+                    "Warranty & certificate",
+                    [p.erp_listing.warranty, p.erp_listing.certificate]
+                      .filter(Boolean)
+                      .join(" · "),
+                  ],
+                ].filter(([, v]) => v)}
+              />
+            </div>
+          )}
           <div className="wide process">
             <h2>You may also like</h2>
             {grid(list.filter((i) => i.active && i.id !== p.id).slice(0, 4))}
@@ -821,204 +1304,63 @@ export default function Shop() {
         </>
       );
     }
-    if (page === "Bag" || page === "Checkout")
+    if (page === "Checkout")
       return (
-        <>
-          <h1>{page}</h1>
-          <div className="pdp">
-            <div>
-              {bag.map((p, i) => (
-                <section className="item" key={i}>
-                  {photo(p)}
-                  <div>
-                    {p.name}
-                    <p>
-                      {p.metal} · {p.size} {p.origin} {p.carat}
-                    </p>
-                    <select
-                      value={p.qty}
-                      onChange={(e) =>
-                        run(() =>
-                          save(
-                            bag.map((x, j) =>
-                              i === j ? { ...x, qty: +e.target.value } : x,
-                            ),
-                          ),
-                        )
-                      }
-                    >
-                      {Array.from({ length: 10 }, (_, i) => (
-                        <option key={i}>{i + 1}</option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() =>
-                        run(() => save(bag.filter((_, j) => j !== i)))
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  {money(p.qty * p.price)}
-                </section>
-              ))}
-              {!bag.length && button("Explore jewellery →", "All jewellery")}
-            </div>
-            <section>
-              Order summary<h2>{money(total(bag))}</h2>
-              {!!bag.length &&
-                (page === "Bag" || (!user && !preview) ? (
-                  <button
-                    className="cta"
-                    onClick={() => {
-                      back.current = "Checkout";
-                      go(preview || user ? "Checkout" : "Login");
-                    }}
-                  >
-                    {preview
-                      ? "Preview checkout"
-                      : user
-                        ? "Proceed to checkout"
-                        : "Sign in to check out"}{" "}
-                    →
-                  </button>
-                ) : (
-                  <form
-                    onSubmit={form(async (f) => {
-                      if (!delivery.name) {
-                        F(f);
-                        return;
-                      }
-                      token.current ??= crypto.randomUUID();
-                      const id = await read(
-                        db.rpc("checkout", {
-                          token: token.current,
-                          contact: delivery,
-                          basket: bag,
-                          payment,
-                        }),
-                      );
-                      B([]);
-                      F({});
-                      token.current = null;
-                      go("Orders");
-                      await refresh();
-                      if (payment === "Card") await pay(id);
-                    })}
-                  >
-                    {!delivery.name && !preview ? (
-                      <>
-                        {field("name")}
-                        {field("email", "email", user?.email)}
-                        {field("address")}
-                        <button className="cta">Review order →</button>
-                      </>
-                    ) : (
-                      <>
-                        <p>
-                          {preview
-                            ? "Delivery details · Preview only"
-                            : delivery.name + " · " + delivery.address}
-                        </p>
-                        <button type="button" onClick={() => F({})}>
-                          Edit delivery
-                        </button>
-                        <h3>Payment method</h3>
-                        {["Bank transfer", "Concierge"].map((m) => (
-                          <label key={m}>
-                            <input
-                              type="radio"
-                              checked={payment === m}
-                              onChange={() => M(m)}
-                            />{" "}
-                            {m}
-                          </label>
-                        ))}
-                        <p>Test orders only. No real funds.</p>
-                        <button className="cta">
-                          {payment === "Card"
-                            ? "Continue to Stripe test"
-                            : "Place pending order"}
-                        </button>
-                      </>
-                    )}
-                  </form>
-                ))}
-            </section>
-          </div>
-        </>
+        <CheckoutScreen
+          bag={bag}
+          user={user}
+          go={go}
+          delivery={delivery}
+          setDelivery={F}
+          payment={payment}
+          setPayment={M}
+          submit={placeOrder}
+          busy={busy}
+          signin={signInForCheckout}
+          step={checkoutStep}
+          setStep={setCheckoutStep}
+          placed={placed}
+        />
       );
     if (
-      ["Login", "Register"].includes(page) ||
-      (!user && ["Account", "Orders"].includes(page)) ||
-      (!user && erp)
+      ["Login", "Register", "Forgot password", "Reset password"].includes(
+        page,
+      ) ||
+      (!user && accountRoute)
     )
       return (
-        <form
-          className="compact"
-          onSubmit={form(async (f) => {
-            if (erp && !f.email.split("@").pop().includes("."))
-              f.email = f.email.trim().toLowerCase() + ".invalid";
-            let d = await read(
-              page === "Register"
-                ? db.auth.signUp(f)
-                : db.auth.signInWithPassword(f),
-            );
-            if (!d.session) {
-              E("Check your email to confirm your account, then sign in.");
-              return;
-            }
-            await load(d.user);
-            go(erp ? "ERP" : back.current);
-            back.current = "Account";
-          })}
-        >
-          <h1>
-            {erp
-              ? "Admin sign in"
-              : page === "Register"
-                ? "Create account"
-                : "Sign in"}
-          </h1>
-          {field("email", erp ? "text" : "email")}
-          {field("password", "password")}
-          <button className="cta">Continue →</button>
-        </form>
+        <AuthScreen
+          page={
+            ["Login", "Register", "Forgot password", "Reset password"].includes(
+              page,
+            )
+              ? page
+              : "Login"
+          }
+          go={go}
+          submit={authSubmit}
+          oauth={oauth}
+          notice={authNotice}
+          busy={busy}
+        />
       );
-    if (page === "Account")
+    if (user && accountRoute)
       return (
-        <div className="compact">
-          <h1>My account</h1>
-          {user.email}
-          <section>
-            {button("My orders →", "Orders")}
-            {button("Wishlist")}
-            {staff && button("Super Admin →", "ERP")}
-          </section>
-          <button
-            onClick={() =>
-              run(async () => {
-                await read(db.auth.signOut());
-                location.replace("/");
-                location.reload();
-              })
-            }
-          >
-            Sign out
-          </button>
-        </div>
+        <AccountScreen
+          key={page}
+          page={page}
+          user={user}
+          orders={orders}
+          list={list}
+          go={go}
+          signout={signOut}
+          updateProfile={updateProfile}
+          updatePassword={updatePassword}
+          request={accountRequest}
+          busy={busy}
+          notice={authNotice}
+        />
       );
-    if (page === "Orders")
-      return (
-        <>
-          <h1>My orders</h1>
-          {orders.length
-            ? orders.filter((o) => o.owner_id === user.id).map(order)
-            : "No orders yet"}
-        </>
-      );
-    if (page === "Received")
-      return <h2>Thank you. Your request has been received.</h2>;
     return (
       <form
         className="compact"
@@ -1043,45 +1385,117 @@ export default function Shop() {
   }
   return (
     <>
-      <header className={menu ? "open" : ""}>
-        <div className="mobile">
-          <button onClick={() => show(!menu)}>{menu ? "Close" : "Menu"}</button>
-          <button className="logo" onClick={() => go("Home")}>
-            DETARA
-          </button>
-          {button("Bag (" + bag.reduce((s, i) => s + i.qty, 0) + ")", "Bag")}
-          <button onClick={() => go("Search")}>⌕　Search jewellery</button>
-          {button("Account", "Login")}
-        </div>
-        <div className="row">{nav}</div>
-        <nav>
-          {[
-            cats[0],
-            "KISS Collection",
-            ...cats.slice(1),
-            "Custom jewellery",
-          ].map((x) => (
-            <span key={x}>{button(x)}</span>
-          ))}
-        </nav>
-      </header>
-      {err && <aside role="alert">{err}</aside>}
-      <main>
-        <fieldset disabled={busy}>
-          {screen()}
-          {!preview && !user && ["Login", "Register"].includes(page) && (
-            <center>
-              {button(
-                page === "Register"
-                  ? "Already registered? Sign in"
-                  : "Create account",
-                page === "Register" ? "Login" : "Register",
-              )}
-            </center>
-          )}
-        </fieldset>
+      {page === "Checkout" ? (
+        <CheckoutHeader go={go} step={checkoutStep} />
+      ) : (
+        <header className={menu ? "open" : ""}>
+          <div className="mobile">
+            <button onClick={() => show(!menu)}>
+              {menu ? "Close" : "Menu"}
+            </button>
+            <button className="logo" onClick={() => go("Home")}>
+              DETARA
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawer(true);
+                E("");
+              }}
+            >
+              Bag ({bag.reduce((s, i) => s + i.qty, 0)})
+            </button>
+            <button onClick={() => go("Search")}>⌕　Search jewellery</button>
+            {button("Account", user ? "Account" : "Login")}
+            <button
+              className="cu-mobile-wish"
+              aria-label="Wishlist"
+              onClick={() => go("Wishlist")}
+            >
+              <img src="/updated/ui/heart.svg" alt="" />
+            </button>
+          </div>
+          <div className="row">{nav}</div>
+          <nav>
+            {[
+              cats[0],
+              "KISS Collection",
+              ...cats.slice(1),
+              "Custom jewellery",
+            ].map((x) => (
+              <span key={x}>{button(x)}</span>
+            ))}
+          </nav>
+        </header>
+      )}
+      {err && !service && <aside role="alert">{err}</aside>}
+      <main className={page === "Login" ? "cu-login-main" : ""}>
+        <fieldset disabled={busy}>{screen()}</fieldset>
       </main>
-      <Bottom go={go} />
+      {page === "Checkout" ? (
+        <CheckoutFooter go={go} />
+      ) : page === "Login" ? null : (
+        <Bottom
+          go={go}
+          compact={
+            [
+              "Bag",
+              "Wishlist",
+              "Custom jewellery",
+              "Bespoke brief",
+              "Received",
+              "Login",
+              "Register",
+              "Forgot password",
+              "Reset password",
+            ].includes(page) || accountRoute
+          }
+        />
+      )}
+      {drawer && (
+        <BagDrawer
+          bag={bag}
+          go={go}
+          close={() => setDrawer(false)}
+          checkout={checkout}
+          {...bagActions}
+        />
+      )}
+      {service && (
+        <ConciergeModal
+          service={service}
+          user={user}
+          close={() => {
+            setService(null);
+            E("");
+          }}
+          busy={busy}
+          error={err}
+          submit={(e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(new FormData(e.currentTarget));
+            const p = service.product;
+            run(() =>
+              sendEnquiry({
+                ...f,
+                type: service.kind,
+                request: service.kind,
+                ...(p
+                  ? {
+                      product_id: p.id,
+                      product_name: p.name,
+                      metal: p.metal,
+                      origin: p.origin,
+                      carat: p.carat,
+                      size: p.size,
+                      price: p.price,
+                    }
+                  : {}),
+              }),
+            );
+          }}
+        />
+      )}
     </>
   );
 }

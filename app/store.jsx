@@ -115,8 +115,22 @@ export function Home({ go, list, grid, recent }) {
       : tab === "Best sellers"
         ? ["eternity", "alba", "fleur", "dome"]
         : ["ring", "kiss_drop", "pendant", "tennis"];
-  const curated=ids.map(id=>list.find(p=>p.id===id&&p.active)).filter(Boolean);
-  const displayed=tab==="Recently viewed"?curated:curated.length?curated:list.filter(p=>p.active).sort((a,b)=>Number(!!b.erp_listing?.featured)-Number(!!a.erp_listing?.featured)).slice(0,4);
+  const curated = ids
+    .map((id) => list.find((p) => p.id === id && p.active))
+    .filter(Boolean);
+  const displayed =
+    tab === "Recently viewed"
+      ? curated
+      : curated.length
+        ? curated
+        : list
+            .filter((p) => p.active)
+            .sort(
+              (a, b) =>
+                Number(!!b.erp_listing?.featured) -
+                Number(!!a.erp_listing?.featured),
+            )
+            .slice(0, 4);
   return (
     <>
       <div className="wide campaign">
@@ -160,9 +174,7 @@ export function Home({ go, list, grid, recent }) {
           </div>
         </div>
         {!ids.length && <p>Open a piece to see it here.</p>}
-        {grid(
-          displayed,
-        )}
+        {grid(displayed)}
       </div>
       <div className="wide story">
         <div>
@@ -277,9 +289,9 @@ export function Home({ go, list, grid, recent }) {
     </>
   );
 }
-export function Bottom({ go }) {
+export function Bottom({ go, compact = false }) {
   return (
-    <footer className="bottom">
+    <footer className={"bottom" + (compact ? " cu-compact-footer" : "")}>
       <div className="links">
         <div>
           <h3>Letters from DETARA</h3>
@@ -348,9 +360,11 @@ export function Bottom({ go }) {
           </div>
         ))}
       </div>
-      <button className="word" onClick={() => go("Home")}>
-        DETARA
-      </button>
+      {!compact && (
+        <button className="word" onClick={() => go("Home")}>
+          DETARA
+        </button>
+      )}
       <div className="legal">
         <span>© DETARA 2026</span>
         <span>Privacy policy</span>
