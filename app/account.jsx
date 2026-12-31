@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Trust } from "./store";
+import { Trust, Bottom } from "./store";
+import { customerName } from "./account-name.mjs";
 import { Action, Field, Crumb, Photo, Overlay, gbp, count } from "./customer";
 export function Password({ name, label, placeholder, minLength = 8 }) {
   const [show, setShow] = useState(false);
@@ -429,10 +430,7 @@ export function AccountScreen({
   const md = user.user_metadata || {},
     addresses = Array.isArray(md.detara_addresses) ? md.detara_addresses : [],
     defaultAddress = addresses.find((a) => a.default) || addresses[0],
-    name =
-      md.full_name ||
-      [md.first_name, md.last_name].filter(Boolean).join(" ") ||
-      user.email;
+    name = customerName(user, orders);
   const mine = orders.filter((o) => o.owner_id === user.id);
   const [sub, id] = page.split(":"),
     o = mine.find((x) => x.id === id);
@@ -463,7 +461,7 @@ export function AccountScreen({
         ? "Orders"
         : "Profile";
   return (
-    <div className="cu-screen">
+    <div className="cu-screen cu-account-screen">
       <Crumb go={go}>
         <button onClick={() => go("Account")}>My account</button>
         {page !== "Account"
@@ -490,7 +488,12 @@ export function AccountScreen({
           ))}
           <button onClick={signout}>Sign out</button>
         </div>
-        <div className="cu-account-main">
+        <div
+          className="cu-account-main"
+          role="region"
+          aria-label="Account content"
+          tabIndex={0}
+        >
           {notice && (
             <p role="status" className="cu-auth-notice">
               {notice}
@@ -498,7 +501,7 @@ export function AccountScreen({
           )}
           {page === "Account" ? (
             <>
-              <h1>Welcome back, {md.first_name || name.split(" ")[0]}</h1>
+              <h1>Welcome back{name ? ", " + name : ""}</h1>
               <p>Manage your orders and personal details, all in one place.</p>
               <div className="cu-between cu-account-sub">
                 <h3>Your latest order</h3>
@@ -520,8 +523,12 @@ export function AccountScreen({
                 <div className="cu-account-box">
                   <h3>Profile details</h3>
                   <p>
-                    {name}
-                    <br />
+                    {name && (
+                      <>
+                        {name}
+                        <br />
+                      </>
+                    )}
                     {user.email}
                     {md.phone && (
                       <>
@@ -880,9 +887,12 @@ export function AccountScreen({
               </Action>
             </div>
           )}
+          <div className="cu-account-extras">
+            <Trust />
+            <Bottom go={go} compact />
+          </div>
         </div>
       </div>
-      <Trust />
       {addressModal && (
         <Overlay close={() => setAddressModal(null)} label="Delivery address">
           <form className="cu-service" onSubmit={action(saveAddress)}>

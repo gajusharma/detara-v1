@@ -357,6 +357,7 @@ export default function Shop() {
     "Email confirmed",
   ];
   const isAuthPage = authPages.includes(page) || (!user && accountRoute);
+  const isAccountPage = !!user && accountRoute && ready;
   const signInForCheckout = () => {
     back.current = "Checkout";
     go("Login");
@@ -1500,12 +1501,16 @@ export default function Shop() {
         </header>
       )}
       {err && !service && !isAuthPage && <aside role="alert">{err}</aside>}
-      <main className={isAuthPage ? "cu-auth-main" : ""}>
+      <main
+        className={
+          isAuthPage ? "cu-auth-main" : isAccountPage ? "cu-account-page" : ""
+        }
+      >
         <fieldset disabled={busy}>{screen()}</fieldset>
       </main>
       {page === "Checkout" ? (
         <CheckoutFooter go={go} />
-      ) : isAuthPage ? null : (
+      ) : isAuthPage || isAccountPage ? null : (
         <Bottom
           go={go}
           compact={

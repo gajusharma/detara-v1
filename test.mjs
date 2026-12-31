@@ -113,3 +113,52 @@ authAssert.equal(readAuthCallback(live + "/#Register"), null);
 console.log(
   "PASS email redirects, confirmed sessions and expired link recovery",
 );
+
+// Account greeting: use verified profile/checkout identity, never email.
+const { customerName } = await import("./app/account-name.mjs");
+const customer = { id: "owner", email: "test@example.org" };
+assert.equal(
+  customerName({
+    ...customer,
+    user_metadata: { full_name: "  Maya   Patel ", first_name: "Old" },
+  }),
+  "Maya Patel",
+);
+assert.equal(
+  customerName({
+    ...customer,
+    user_metadata: { first_name: "Maya", last_name: "Patel" },
+  }),
+  "Maya Patel",
+);
+assert.equal(
+  customerName({ ...customer, user_metadata: { name: "Maya Patel" } }),
+  "Maya Patel",
+);
+assert.equal(
+  customerName({ ...customer, user_metadata: { full_name: customer.email } }),
+  "",
+);
+assert.equal(
+  customerName(customer, [
+    {
+      owner_id: "other",
+      customer: { name: "Other Person", email: customer.email },
+    },
+    {
+      owner_id: "owner",
+      customer: { name: "Recipient", email: "other@example.org" },
+    },
+  ]),
+  "",
+);
+assert.equal(
+  customerName(customer, [
+    {
+      owner_id: "owner",
+      customer: { name: "Maya Patel", email: "TEST@example.org" },
+    },
+  ]),
+  "Maya Patel",
+);
+console.log("PASS customer display name and safe legacy fallback");
