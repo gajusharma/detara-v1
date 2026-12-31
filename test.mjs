@@ -73,3 +73,43 @@ const send = (secret) =>
 assert.equal((await send("wrong")).status, 400);
 assert.equal((await send(process.env.STRIPE_WEBHOOK_SECRET)).status, 200);
 console.log("PASS Stripe signature rejection and signed event handling");
+
+// Email callback handling: verify real sessions, recover from expired links.
+const { authRedirect, readAuthCallback, callbackScreen } =
+  await import("./app/auth-flow.mjs");
+const authAssert = (await import("node:assert/strict")).default;
+const live = "https://detara-v1.vercel.app";
+authAssert.equal(authRedirect(live, "confirm"), live + "/?auth=confirm");
+authAssert.deepEqual(
+  readAuthCallback(
+    live + "/?auth=confirm#error=access_denied&error_code=otp_expired",
+  ),
+  { mode: "confirm", error: "otp_expired" },
+);
+authAssert.equal(
+  callbackScreen({ mode: "confirm", error: "otp_expired" }, null).page,
+  "Verify email",
+);
+authAssert.equal(
+  callbackScreen(
+    { mode: "confirm", error: null },
+    { user: { email_confirmed_at: "2026-12-31" } },
+  ).page,
+  "Email confirmed",
+);
+authAssert.equal(
+  callbackScreen({ mode: "confirm", error: null }, null).page,
+  "Verify email",
+);
+authAssert.equal(
+  callbackScreen({ mode: "reset", error: "otp_expired" }, null).page,
+  "Forgot password",
+);
+authAssert.equal(
+  callbackScreen({ mode: "reset", error: null }, { user: {} }).page,
+  "Reset password",
+);
+authAssert.equal(readAuthCallback(live + "/#Register"), null);
+console.log(
+  "PASS email redirects, confirmed sessions and expired link recovery",
+);

@@ -15,7 +15,9 @@ export function Password({ name, label, placeholder, minLength = 8 }) {
           required
           placeholder={placeholder}
           autoComplete={
-            name === "current" ? "current-password" : "new-password"
+            name === "current" || minLength === 1
+              ? "current-password"
+              : "new-password"
           }
         />
         <button type="button" onClick={() => setShow(!show)}>
@@ -25,10 +27,21 @@ export function Password({ name, label, placeholder, minLength = 8 }) {
     </label>
   );
 }
-export function AuthScreen({ page, go, submit, oauth, notice, busy }) {
+export function AuthScreen({
+  page,
+  go,
+  submit,
+  oauth,
+  notice,
+  busy,
+  email,
+  error,
+}) {
   let signup = page === "Register",
     forgot = page === "Forgot password",
-    reset = page === "Reset password";
+    reset = page === "Reset password",
+    verify = page === "Verify email",
+    confirmed = page === "Email confirmed";
   let title = signup
     ? "Create your account"
     : forgot
@@ -36,6 +49,67 @@ export function AuthScreen({ page, go, submit, oauth, notice, busy }) {
       : reset
         ? "Create a new password"
         : "Welcome back";
+  if (verify || confirmed)
+    return (
+      <div className="cu-screen">
+        <div className="cu-auth">
+          <div className="cu-auth-campaign">
+            <img src="/campaign.jpg" alt="Diamond jewellery worn on the hand" />
+            <div>
+              <h3>Jewellery to make your own.</h3>
+              <p>Discover pieces to treasure, now and for years to come.</p>
+            </div>
+          </div>
+          <form className="cu-auth-form cu-verify" onSubmit={submit}>
+            <div className="cu-verify-icon" aria-hidden="true">
+              {confirmed ? "✓" : "✉"}
+            </div>
+            <h1>{confirmed ? "Email verified" : "Check your email"}</h1>
+            <p role="status">
+              {notice ||
+                (confirmed
+                  ? "Your email address is verified."
+                  : "Follow the confirmation link in your inbox to activate your DETARA account.")}
+            </p>
+            {!confirmed && (
+              <>
+                <Field
+                  name="email"
+                  label="Email address"
+                  value={email}
+                  type="email"
+                  required
+                  autoComplete="email"
+                />
+                {error && (
+                  <p role="alert" className="cu-auth-error">
+                    {error}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="cu-action cu-primary"
+                >
+                  {busy ? "Please wait…" : "Resend verification email"}
+                </button>
+                <div className="cu-auth-link">
+                  <button type="button" onClick={() => go("Login")}>
+                    Back to sign in
+                  </button>
+                </div>
+              </>
+            )}
+            {confirmed && (
+              <Action primary onClick={() => go("Account")}>
+                Go to your account →
+              </Action>
+            )}
+          </form>
+        </div>
+        <Trust />
+      </div>
+    );
   return (
     <div className="cu-screen">
       <div className="cu-auth">
@@ -125,6 +199,11 @@ export function AuthScreen({ page, go, submit, oauth, notice, busy }) {
           {notice && (
             <p role="status" className="cu-auth-notice">
               {notice}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="cu-auth-error">
+              {error}
             </p>
           )}
           <button

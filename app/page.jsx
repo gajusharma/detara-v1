@@ -41,6 +41,14 @@ import { useState as state, useEffect, useRef } from "react";
 import { AuthScreen, AccountScreen } from "./account";
 import { CheckoutScreen, CheckoutHeader, CheckoutFooter } from "./checkout";
 import { createClient } from "@supabase/supabase-js";
+import {
+  authRedirect,
+  readAuthCallback,
+  callbackScreen,
+} from "./auth-flow.mjs";
+// Capture callback parameters before Supabase consumes or clears the URL.
+const initialAuthCallback =
+  typeof window !== "undefined" ? readAuthCallback(window.location.href) : null;
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const db = url && key ? createClient(url, key) : null;
@@ -91,6 +99,7 @@ export default function Shop() {
     [brief, setBrief] = state({}),
     [receipt, setReceipt] = state(null);
   const [authNotice, setAuthNotice] = state(""),
+    [verificationEmail, setVerificationEmail] = state(""),
     [checkoutStep, setCheckoutStep] = state(0),
     [placed, setPlaced] = state(null);
   const guest = useRef({ bag: [], hearts: [] }),
@@ -131,7 +140,13 @@ export default function Shop() {
     choose({});
     if (list.some((i) => i.id === x))
       remember((old) => [x, ...old.filter((i) => i !== x)].slice(0, 4));
-    location.hash = encodeURIComponent(x);
+    // Clear callback query parameters when navigating to an ordinary screen.
+    const nextUrl = new URL(location.href);
+    if (nextUrl.searchParams.has("auth")) {
+      nextUrl.searchParams.delete("auth");
+      nextUrl.hash = encodeURIComponent(x);
+      history.replaceState(null, "", nextUrl);
+    } else location.hash = encodeURIComponent(x);
     P(x);
     E("");
     window.scrollTo(0, 0);
@@ -209,7 +224,14 @@ export default function Shop() {
   }
   useEffect(() => {
     const route = () => {
-      const path = decodeURIComponent(location.hash.slice(1));
+      // Supabase callback fragments are not storefront route names.
+      if (readAuthCallback(location.href)) return;
+      let path;
+      try {
+        path = decodeURIComponent(location.hash.slice(1));
+      } catch {
+        path = "";
+      }
       if (/^erp( |$)/i.test(path)) {
         location.replace(
           "/admin" +
@@ -227,10 +249,8 @@ export default function Shop() {
     } catch {}
     B(guest.current.bag);
     H(guest.current.hearts);
-    const authMode = new URLSearchParams(location.search).get("auth");
-    if (authMode === "reset") P("Reset password");
-    else if (authMode === "account") P("Account");
-    else route();
+    const callback = initialAuthCallback || readAuthCallback(location.href);
+    if (!callback) route();
     window.addEventListener("hashchange", route);
     if (preview) {
       L(catalog.map((p) => ({ ...p, image: "/updated/" + p.id + ".webp" })));
@@ -238,7 +258,20 @@ export default function Shop() {
     } else {
       run(async () => {
         const session = await db.auth.getSession();
-        if (session.error) throw session.error;
+        if (callback) {
+          const outcome = callbackScreen(
+            callback,
+            session.error ? null : session.data.session,
+          );
+          // Auth SDK has finished reading the tokens. Never retain them in the URL.
+          history.replaceState(
+            null,
+            "",
+            location.pathname + "#" + encodeURIComponent(outcome.page),
+          );
+          P(outcome.page);
+          setAuthNotice(outcome.notice);
+        } else if (session.error) throw session.error;
         await load(session.data.session?.user);
       });
     }
@@ -315,6 +348,15 @@ export default function Shop() {
     page === "Security" ||
     page === "Privacy" ||
     /^(Order|Journey|Support):/.test(page);
+  const authPages = [
+    "Login",
+    "Register",
+    "Forgot password",
+    "Reset password",
+    "Verify email",
+    "Email confirmed",
+  ];
+  const isAuthPage = authPages.includes(page) || (!user && accountRoute);
   const signInForCheckout = () => {
     back.current = "Checkout";
     go("Login");
@@ -337,11 +379,27 @@ export default function Shop() {
       if (page === "Forgot password") {
         await read(
           db.auth.resetPasswordForEmail(f.email, {
-            redirectTo: location.origin + "/?auth=reset",
+            redirectTo: authRedirect(location.origin, "reset"),
           }),
         );
         setAuthNotice(
           "If an account exists, a password reset link will be sent to your email address.",
+        );
+        return;
+      }
+      if (page === "Verify email") {
+        await read(
+          db.auth.resend({
+            type: "signup",
+            email: f.email,
+            options: {
+              emailRedirectTo: authRedirect(location.origin, "confirm"),
+            },
+          }),
+        );
+        setVerificationEmail(f.email);
+        setAuthNotice(
+          "If this address has an unverified account, a new confirmation email has been requested. Check your inbox and spam folder.",
         );
         return;
       }
@@ -357,28 +415,43 @@ export default function Shop() {
       }
       if (page === "Register" && f.password !== f.confirm)
         throw Error("Passwords don't match.");
-      const d = await read(
-        page === "Register"
-          ? db.auth.signUp({
-              email: f.email,
-              password: f.password,
-              options: {
-                data: {
-                  first_name: f.first_name,
-                  last_name: f.last_name,
-                  full_name: f.first_name + " " + f.last_name,
+      let d;
+      try {
+        d = await read(
+          page === "Register"
+            ? db.auth.signUp({
+                email: f.email,
+                password: f.password,
+                options: {
+                  data: {
+                    first_name: f.first_name,
+                    last_name: f.last_name,
+                    full_name: f.first_name + " " + f.last_name,
+                  },
+                  emailRedirectTo: authRedirect(location.origin, "confirm"),
                 },
-                emailRedirectTo: location.origin + "/?auth=account",
-              },
-            })
-          : db.auth.signInWithPassword({
-              email: f.email,
-              password: f.password,
-            }),
-      );
+              })
+            : db.auth.signInWithPassword({
+                email: f.email,
+                password: f.password,
+              }),
+        );
+      } catch (error) {
+        if (page !== "Register" && error.code === "email_not_confirmed") {
+          setVerificationEmail(f.email);
+          go("Verify email");
+          setAuthNotice(
+            "Please verify your email before signing in. You can request another confirmation email below.",
+          );
+          return;
+        }
+        throw error;
+      }
       if (!d.session) {
+        setVerificationEmail(f.email);
+        go("Verify email");
         setAuthNotice(
-          "Check your email to confirm your account, then sign in.",
+          "Your request was received. Check your inbox and spam folder for a confirmation email, then follow the link to verify your account.",
         );
         return;
       }
@@ -393,7 +466,7 @@ export default function Shop() {
       await read(
         db.auth.signInWithOAuth({
           provider,
-          options: { redirectTo: location.origin + "/?auth=account" },
+          options: { redirectTo: authRedirect(location.origin, "account") },
         }),
       );
     });
@@ -1322,26 +1395,24 @@ export default function Shop() {
           placed={placed}
         />
       );
-    if (
-      ["Login", "Register", "Forgot password", "Reset password"].includes(
-        page,
-      ) ||
-      (!user && accountRoute)
-    )
+    if (isAuthPage)
       return (
         <AuthScreen
           page={
-            ["Login", "Register", "Forgot password", "Reset password"].includes(
-              page,
-            )
-              ? page
-              : "Login"
+            page === "Email confirmed" && !user?.email_confirmed_at
+              ? "Verify email"
+              : authPages.includes(page)
+                ? page
+                : "Login"
           }
           go={go}
           submit={authSubmit}
           oauth={oauth}
           notice={authNotice}
+          email={verificationEmail}
+          error={err}
           busy={busy}
+          key={page}
         />
       );
     if (user && accountRoute)
@@ -1388,7 +1459,7 @@ export default function Shop() {
       {page === "Checkout" ? (
         <CheckoutHeader go={go} step={checkoutStep} />
       ) : (
-        <header className={menu ? "open" : ""}>
+        <header className={"site-header" + (menu ? " open" : "")}>
           <div className="mobile">
             <button onClick={() => show(!menu)}>
               {menu ? "Close" : "Menu"}
@@ -1428,13 +1499,13 @@ export default function Shop() {
           </nav>
         </header>
       )}
-      {err && !service && <aside role="alert">{err}</aside>}
-      <main className={page === "Login" ? "cu-login-main" : ""}>
+      {err && !service && !isAuthPage && <aside role="alert">{err}</aside>}
+      <main className={isAuthPage ? "cu-auth-main" : ""}>
         <fieldset disabled={busy}>{screen()}</fieldset>
       </main>
       {page === "Checkout" ? (
         <CheckoutFooter go={go} />
-      ) : page === "Login" ? null : (
+      ) : isAuthPage ? null : (
         <Bottom
           go={go}
           compact={

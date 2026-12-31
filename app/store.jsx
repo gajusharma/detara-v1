@@ -360,11 +360,6 @@ export function Bottom({ go, compact = false }) {
           </div>
         ))}
       </div>
-      {!compact && (
-        <button className="word" onClick={() => go("Home")}>
-          DETARA
-        </button>
-      )}
       <div className="legal">
         <span>© DETARA 2026</span>
         <span>Privacy policy</span>
