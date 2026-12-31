@@ -162,3 +162,58 @@ assert.equal(
   "Maya Patel",
 );
 console.log("PASS customer display name and safe legacy fallback");
+
+// Product cards show structured catalogue data instead of long SEO copy.
+const { productCardDetails } = await import("./app/product-card-details.mjs");
+const classic = {
+  name: "Cushion Classic Solitaire Diamond Engagement Ring – Aria",
+  category: "Rings",
+  erp_listing: {
+    shape: "Cushion",
+    origin: ["Lab-Grown"],
+    carats: ["0.25 ct"],
+    description: "Long marketing description must not appear on the card.",
+  },
+};
+assert.equal(
+  productCardDetails(classic),
+  "Cushion-cut diamond · Lab-grown · Engagement Rings",
+);
+assert.equal(
+  productCardDetails({
+    ...classic,
+    erp_listing: { ...classic.erp_listing, origin: ["Natural", "Lab-grown"] },
+  }),
+  "Cushion-cut diamond · Natural / Lab-grown · Engagement Rings",
+);
+assert.equal(
+  productCardDetails({
+    name: "Plain Wedding Band",
+    category: "Rings",
+    erp_listing: { shape: "Round", origin: [""], carats: [] },
+  }),
+  "Wedding Bands",
+);
+assert.equal(
+  productCardDetails({
+    name: "Pendant",
+    category: "Necklaces",
+    erp_listing: { shape: "Round", origin: ["Natural"], carats: ["0.50 ct"] },
+  }),
+  "Round-cut diamond · Natural · Necklaces",
+);
+assert.equal(
+  productCardDetails({
+    category: "Earrings",
+    description: "Pavé-set diamonds",
+  }),
+  "Pavé-set diamonds · Earrings",
+);
+assert.equal(
+  productCardDetails({
+    category: "Rings",
+    description: "Long SEO text ".repeat(20),
+  }),
+  "Rings",
+);
+console.log("PASS compact product card details");

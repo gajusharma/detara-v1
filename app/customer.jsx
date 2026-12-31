@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
 import { Trust, FAQ } from "./store";
+import { productCardDetails } from "./product-card-details.mjs";
 export const gbp = (n) => "£" + Number(n || 0).toLocaleString("en-GB");
 export const count = (b) => b.reduce((n, p) => n + p.qty, 0);
 export const subtotal = (b) => b.reduce((n, p) => n + p.qty * p.price, 0);
@@ -416,8 +417,10 @@ export function WishlistScreen({ list, hearts, user, go, remove }) {
                 ))}
                 <small>{p.metal}</small>
               </div>
-              <button onClick={() => go(p.id)}>{p.name}</button>
-              <p>{p.description}</p>
+              <button className="product-card-title" onClick={() => go(p.id)}>
+                {p.name}
+              </button>
+              <p className="product-card-meta">{productCardDetails(p)}</p>
               <strong>{gbp(p.price)}</strong>
               <Action onClick={() => go(p.id)}>Choose options →</Action>
               <button className="cu-remove-wish" onClick={() => remove(p.id)}>

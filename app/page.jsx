@@ -1,5 +1,6 @@
 "use client";
 import { Home, Cats, Trust, FAQ, Bottom, catalog } from "./store";
+import { productCardDetails } from "./product-card-details.mjs";
 import {
   BagScreen,
   BagDrawer,
@@ -561,8 +562,10 @@ export default function Shop() {
               ))}
               {spec.metal}
             </div>
-            {p.name}
-            <small>{spec.description}</small>
+            <span className="product-card-title">{p.name}</span>
+            <small className="product-card-meta">
+              {productCardDetails(p.erp_listing ? p : spec)}
+            </small>
             <strong>{money(p.price)}</strong>
             {!p.stock && <small>Sold out</small>}
           </button>
